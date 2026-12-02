@@ -18,7 +18,8 @@ FOUNDATION_EXPORT NSString *_Nullable TailApplyToText(NSString *_Nullable origin
                                                      NSDictionary *_Nullable context);
 
 /// 变量替换：{time} {date} {nick} {room}
-FOUNDATION_EXPORT NSString *TailExpandVariables(NSString *template,
+/// 注意：.mm 按 C++ 编译，参数名不能叫 template（C++ 关键字）
+FOUNDATION_EXPORT NSString *TailExpandVariables(NSString *tmpl,
                                                 NSDictionary *_Nullable context);
 
 /// 按 composed character sequence 安全截断，不会把 emoji 劈开
