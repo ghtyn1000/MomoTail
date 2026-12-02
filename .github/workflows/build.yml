@@ -22,11 +22,22 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y make git curl clang lld libplist-utils fakeroot dpkg-dev xz-utils zip
+          sudo apt-get install -y make git curl clang lld llvm libplist-utils fakeroot dpkg-dev xz-utils zip
+          sudo apt-get install -y ldid || true
           clang --version | head -2
-          # theos 在 Linux 上找的是 ld64，lld 包提供的是 ld64.lld
-          sudo ln -sf "$(command -v ld64.lld)" /usr/local/bin/ld64
-          ld64 --version 2>&1 | head -3 || true
+          # theos 的 linux/iphone 工具链目录不存在，用系统 LLVM 软链补齐
+          # （这是 theos 在 Linux 上找不到 clang++ 的直接原因）
+          TOOLCHAIN="$THEOS/toolchain/linux/iphone/bin"
+          mkdir -p "$TOOLCHAIN"
+          ln -sf "$(command -v clang)"    "$TOOLCHAIN/clang"
+          ln -sf "$(command -v clang++)"  "$TOOLCHAIN/clang++"
+          ln -sf "$(command -v ld64.lld)" "$TOOLCHAIN/ld64"
+          ln -sf "$(command -v ld64.lld)" "$TOOLCHAIN/ld"
+          for t in ar ranlib strip nm objcopy; do
+            real=$(command -v "llvm-$t" || command -v "$t" || true)
+            [ -n "$real" ] && ln -sf "$real" "$TOOLCHAIN/$t" || true
+          done
+          ls -la "$TOOLCHAIN"
 
       - name: 拉 Theos（优先 roothide 分支）
         run: |
