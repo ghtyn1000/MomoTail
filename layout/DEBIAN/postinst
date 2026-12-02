@@ -1,0 +1,8 @@
+#!/bin/bash
+# Theos postinst：修权限 + 提示
+chown mobile:mobile /var/mobile/Library/Preferences/com.momotail.plist 2>/dev/null
+chmod 0644 /var/mobile/Library/Preferences/com.momotail.plist 2>/dev/null
+echo "[MomoTail] installed."
+echo "[MomoTail] 配置: /var/mobile/Library/Preferences/com.momotail.plist"
+echo "[MomoTail] 下一步: 杀掉陌陌重开, 看 idevicesyslog | grep MomoTail 的 CANDIDATE 行"
+exit 0

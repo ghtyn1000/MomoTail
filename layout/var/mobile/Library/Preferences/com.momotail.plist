@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>enabled</key>
+	<true/>
+
+	<!-- ============ 尾巴内容 ============ -->
+	<!-- 单条尾巴（tailTemplates 为空时才用） -->
+	<key>tailText</key>
+	<string>
+【{time} 调试尾巴】</string>
+
+	<!-- 模板池：每次随机取一条，避免同一条文本连发被服务端按指纹去重 -->
+	<key>tailTemplates</key>
+	<array>
+		<string>
+【{time} 调试尾巴】</string>
+		<string>
+（{date} 复测 · {time}）</string>
+		<string>
+[dbg-{time}]</string>
+	</array>
+
+	<!-- 0 = 追加, 1 = 前置 -->
+	<key>mode</key>
+	<integer>0</integer>
+
+	<key>onlyText</key>
+	<true/>
+
+	<!-- 单条上限，超了截原文保尾巴。陌陌服务端约 3000，实战建议 800 以内 -->
+	<key>maxLength</key>
+	<integer>800</integer>
+
+	<key>dedupe</key>
+	<true/>
+
+	<!-- ============ 防内容指纹 ============ -->
+	<!-- 0 不处理 / 1 末尾零宽 / 2 中段零宽 / 3 多处零宽（显示无感，指纹全变） -->
+	<key>randomizeStrength</key>
+	<integer>1</integer>
+
+	<!-- 两条消息最小间隔（秒），0 不限。引流被限流的头号原因就是连发 -->
+	<key>minInterval</key>
+	<integer>3</integer>
+
+	<!-- 每 60 秒最多条数，0 不限 -->
+	<key>perMinute</key>
+	<integer>10</integer>
+
+	<key>historySize</key>
+	<integer>50</integer>
+
+	<!-- ============ 关键词变形 ============ -->
+	<key>antiFilter</key>
+	<false/>
+	<key>antiFilterWords</key>
+	<array>
+		<string>微信</string>
+		<string>VX</string>
+		<string>vx</string>
+		<string>QQ</string>
+		<string>加V</string>
+	</array>
+
+	<!-- ============ 反检测 ============ -->
+	<key>stealth</key>
+	<false/>
+	<key>probe</key>
+	<true/>
+	<key>probeKeyword</key>
+	<string>Input</string>
+	<key>verbose</key>
+	<true/>
+
+	<!-- ============ 发送侧：加尾巴 ============ -->
+	<!-- 类名/方法名必须换成探测日志里真实的 CANDIDATE 行 -->
+	<key>rules</key>
+	<array>
+		<dict>
+			<key>class</key>
+			<string>__REPLACE_ME_InputView</string>
+			<key>selector</key>
+			<string>sendText:</string>
+			<key>arg</key>
+			<integer>0</integer>
+			<key>kind</key>
+			<string>string</string>
+			<key>enabled</key>
+			<false/>
+		</dict>
+	</array>
+
+	<!-- ============ 接收侧：屏蔽 ============ -->
+	<!-- action: drop = 完全不显示 / mask = 显示为 [已屏蔽] / log = 只打日志 -->
+	<key>filterAction</key>
+	<string>log</string>
+
+	<!-- 屏蔽指定 uid（对方 id，字符串，多个用数组） -->
+	<key>blockUids</key>
+	<array>
+		<string>__REPLACE_ME_UID</string>
+	</array>
+
+	<!-- 屏蔽含这些词的消息 -->
+	<key>blockKeywords</key>
+	<array>
+		<string>__REPLACE_ME_KEYWORD</string>
+	</array>
+
+	<!-- 命中时把整个消息对象 dump 出来，用于确认 uid/text 存在哪个 key -->
+	<key>dumpMessageObject</key>
+	<false/>
+
+	<!-- 接收侧 hook：指向消息入库/渲染的方法，arg 指向消息对象 -->
+	<key>inboundRules</key>
+	<array>
+		<dict>
+			<key>class</key>
+			<string>__REPLACE_ME_MessageList</string>
+			<key>selector</key>
+			<string>insertMessage:</string>
+			<key>arg</key>
+			<integer>0</integer>
+			<key>kind</key>
+			<string>drop</string>
+			<key>enabled</key>
+			<false/>
+		</dict>
+	</array>
+
+	<!-- ============ 发送回执诊断 ============ -->
+	<!-- 指向发送结果回调：一般形如 -onSendResult:  / -didSendMessage:error: -->
+	<key>diagRules</key>
+	<array>
+		<dict>
+			<key>class</key>
+			<string>__REPLACE_ME_Sender</string>
+			<key>selector</key>
+			<string>didSendMessage:error:</string>
+			<key>arg</key>
+			<integer>0</integer>
+			<key>enabled</key>
+			<false/>
+		</dict>
+	</array>
+</dict>
+</plist>

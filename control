@@ -1,0 +1,9 @@
+Package: com.momotail
+Name: MomoTail
+Depends: mobilesubstrate
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: 陌陌聊天尾巴调试插件（探测 + 配置驱动）
+Maintainer: YG
+Author: YG
+Section: Tweaks
