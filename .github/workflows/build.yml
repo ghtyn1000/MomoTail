@@ -45,9 +45,12 @@ jobs:
       - name: 拉 iOS SDK
         run: |
           set -euxo pipefail
-          if [ -d "$THEOS/sdks" ] && [ -n "$(ls -A "$THEOS/sdks" 2>/dev/null)" ]; then
-            echo "theos 自带 SDK"; ls "$THEOS/sdks"
+          # 注意：theos 仓库的 sdks/ 里只有一个 .keep 占位文件，
+          # 不能用"目录非空"判断，必须看有没有 *.sdk 目录
+          if ls -d "$THEOS"/sdks/*.sdk >/dev/null 2>&1; then
+            echo "已存在 SDK"; ls "$THEOS/sdks"
           else
+            rm -rf /tmp/sdks
             git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
             mkdir -p "$THEOS/sdks"
             cp -r /tmp/sdks/iPhoneOS*.sdk "$THEOS/sdks/"
