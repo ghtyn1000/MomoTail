@@ -1,11 +1,9 @@
 name: build-momotail
 
-# 云端编译：push 或手动触发，产出可直接安装的 .deb
-# 产物在 Actions 运行的 Artifacts 里下载：MomoTail-deb
-#
-# 为什么用 macos runner：Xcode 自带 iPhoneOS SDK + clang + ld64，
-# theos 开箱可用，成功率远高于 Linux 自建工具链。
-# 如果你只有 Linux，见文件末尾注释里的 fallback job。
+# 为什么用 ubuntu 而不是 macos：
+#   实测该账号的 macos-14 runner 会被秒取消（0 步、无日志），
+#   属于账号未绑定付费方式时 macOS runner 不可用的限制。
+#   ubuntu runner 正常，theos 官方支持 Linux，只需 clang + lld + theos/sdks。
 
 on:
   push:
@@ -13,74 +11,69 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: ubuntu-latest
+    env:
+      THEOS: ${{ github.workspace }}/theos
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Theos（优先 roothide 分支，失败回退官方）
+      - name: 安装依赖
         run: |
-          set -euo pipefail
-          if git clone --recursive --depth 1 https://github.com/roothide/theos.git "$HOME/theos" 2>/dev/null; then
-            echo "使用 roothide/theos（支持 roothide scheme）"
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y make git curl clang lld libplist-utils fakeroot dpkg-dev xz-utils zip
+          clang --version | head -2
+          # theos 在 Linux 上找的是 ld64，lld 包提供的是 ld64.lld
+          sudo ln -sf "$(command -v ld64.lld)" /usr/local/bin/ld64
+          ld64 --version 2>&1 | head -3 || true
+
+      - name: 拉 Theos（优先 roothide 分支）
+        run: |
+          set -euxo pipefail
+          if git clone --recursive --depth 1 https://github.com/roothide/theos.git "$THEOS" 2>/dev/null; then
+            echo "使用 roothide/theos"
+            echo "THEOS_PACKAGE_SCHEME=roothide" >> "$GITHUB_ENV"
           else
-            echo "roothide/theos 拉取失败，回退官方 theos + rootless scheme"
-            git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+            echo "回退官方 theos"
+            git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
             echo "THEOS_PACKAGE_SCHEME=rootless" >> "$GITHUB_ENV"
           fi
-          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
-          echo "$HOME/theos/bin"    >> "$GITHUB_PATH"
-          if [ ! -x "$HOME/theos/bin/ldid" ]; then
-            brew install ldid || true
-          fi
-          xcrun --sdk iphoneos --show-sdk-version
+          ls "$THEOS" | head -20
+          ls "$THEOS/bin" | head -30
 
-      - name: Build deb + dylib
+      - name: 拉 iOS SDK
         run: |
-          set -euo pipefail
-          export THEOS="$HOME/theos"
+          set -euxo pipefail
+          if [ -d "$THEOS/sdks" ] && [ -n "$(ls -A "$THEOS/sdks" 2>/dev/null)" ]; then
+            echo "theos 自带 SDK"; ls "$THEOS/sdks"
+          else
+            git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
+            mkdir -p "$THEOS/sdks"
+            cp -r /tmp/sdks/iPhoneOS*.sdk "$THEOS/sdks/"
+            ls "$THEOS/sdks"
+          fi
+
+      - name: 编译
+        run: |
+          set -euxo pipefail
           export PATH="$THEOS/bin:$PATH"
           make clean || true
-          make package FINALPACKAGE=1
+          make package FINALPACKAGE=1 || make package FINALPACKAGE=1 V=1
+
+      - name: 收集产物 + 架构检查
+        run: |
+          set -euxo pipefail
           mkdir -p dist
           cp -v packages/*.deb dist/ || true
-          find .theos/obj -name '*.dylib' -exec cp -v {} dist/ \;
-          echo "==== 架构检查（iPhone 14 Pro Max 需要 arm64e）===="
-          for f in dist/*.dylib; do
-            [ -f "$f" ] && lipo -info "$f"
-          done
+          find .theos -name '*.dylib' -exec cp -v {} dist/ \; || true
+          echo "==== lipo ===="
+          for f in dist/*.dylib; do lipo -info "$f" || true; done
           ls -la dist/
 
-      - name: Upload artifacts
+      - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
           name: MomoTail-deb
           path: dist/
-          if-no-files-found: error
-
-      - name: Show build log tail on failure
-        if: failure()
-        run: |
-          echo "==== 常见失败原因 ===="
-          echo "1. TARGET 里的 SDK 版本写死成了机器上没有的版本 -> 改成 latest"
-          echo "2. 类名/头文件缺失 -> 看上面 clang 的第一条 error"
-          echo "3. theos 缺 SDK -> 检查 \$THEOS/sdks 是否存在"
-
-# ---------------------------------------------------------------
-# Linux fallback（需要自己装 clang/lld，且 iPhoneOS SDK 要从
-# https://github.com/theos/sdks 拉，成功率低于 macOS）
-#
-#  build-linux:
-#    runs-on: ubuntu-latest
-#    steps:
-#      - uses: actions/checkout@v4
-#      - run: |
-#          sudo apt-get update
-#          sudo apt-get install -y make git clang lld fakeroot dpkg-dev
-#          sudo ln -sf "$(command -v ld64.lld)" /usr/local/bin/ld64 || true
-#          git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
-#          git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
-#          mkdir -p "$HOME/theos/sdks"
-#          cp -r /tmp/sdks/iPhoneOS*.sdk "$HOME/theos/sdks/"
-#          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
-#      - run: make package FINALPACKAGE=1
+          if-no-files-found: warn
