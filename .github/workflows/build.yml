@@ -1,9 +1,13 @@
 name: build-momotail
 
-# 为什么用 ubuntu 而不是 macos：
-#   实测该账号的 macos-14 runner 会被秒取消（0 步、无日志），
-#   属于账号未绑定付费方式时 macOS runner 不可用的限制。
-#   ubuntu runner 正常，theos 官方支持 Linux，只需 clang + lld + theos/sdks。
+# 环境说明（实测得出，别再改回去）：
+#   1. macos-14 runner 在这个账号上会被秒取消（0 步无日志）——
+#      免费账号未绑定付费方式时 macOS runner 不可用。用 ubuntu。
+#   2. theos 在 Linux 上要求 $THEOS/toolchain/linux/iphone/bin/{clang,clang++}，
+#      官方仓库不自带，必须用系统 LLVM 软链补齐。
+#   3. 顺序很重要：必须先 clone theos，再建 toolchain 软链，
+#      否则目录非空会让 clone 失败。
+#   4. theos 仓库的 sdks/ 只有一个 .keep 占位文件，判断 SDK 必须看 *.sdk 目录。
 
 on:
   push:
@@ -18,15 +22,32 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: 安装依赖
+      - name: 安装系统依赖
         run: |
           set -euxo pipefail
           sudo apt-get update
           sudo apt-get install -y make git curl clang lld llvm libplist-utils fakeroot dpkg-dev xz-utils zip
-          sudo apt-get install -y ldid || true
           clang --version | head -2
-          # theos 的 linux/iphone 工具链目录不存在，用系统 LLVM 软链补齐
-          # （这是 theos 在 Linux 上找不到 clang++ 的直接原因）
+          command -v ld64.lld
+
+      - name: 拉 Theos（先删目录，避免残留导致 clone 失败）
+        run: |
+          set -euxo pipefail
+          rm -rf "$THEOS"
+          if git clone --recursive --depth 1 https://github.com/roothide/theos.git "$THEOS"; then
+            echo "使用 roothide/theos"
+            echo "THEOS_PACKAGE_SCHEME=roothide" >> "$GITHUB_ENV"
+          else
+            echo "回退官方 theos"
+            rm -rf "$THEOS"
+            git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+            echo "THEOS_PACKAGE_SCHEME=rootless" >> "$GITHUB_ENV"
+          fi
+          ls "$THEOS" | head -20
+
+      - name: 补 Linux 工具链软链（务必在 clone 之后）
+        run: |
+          set -euxo pipefail
           TOOLCHAIN="$THEOS/toolchain/linux/iphone/bin"
           mkdir -p "$TOOLCHAIN"
           ln -sf "$(command -v clang)"    "$TOOLCHAIN/clang"
@@ -39,41 +60,25 @@ jobs:
           done
           ls -la "$TOOLCHAIN"
 
-      - name: 拉 Theos（优先 roothide 分支）
-        run: |
-          set -euxo pipefail
-          if git clone --recursive --depth 1 https://github.com/roothide/theos.git "$THEOS" 2>/dev/null; then
-            echo "使用 roothide/theos"
-            echo "THEOS_PACKAGE_SCHEME=roothide" >> "$GITHUB_ENV"
-          else
-            echo "回退官方 theos"
-            git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
-            echo "THEOS_PACKAGE_SCHEME=rootless" >> "$GITHUB_ENV"
-          fi
-          ls "$THEOS" | head -20
-          ls "$THEOS/bin" | head -30
-
       - name: 拉 iOS SDK
         run: |
           set -euxo pipefail
-          # 注意：theos 仓库的 sdks/ 里只有一个 .keep 占位文件，
-          # 不能用"目录非空"判断，必须看有没有 *.sdk 目录
           if ls -d "$THEOS"/sdks/*.sdk >/dev/null 2>&1; then
-            echo "已存在 SDK"; ls "$THEOS/sdks"
+            echo "已存在 SDK"
           else
             rm -rf /tmp/sdks
             git clone --depth 1 https://github.com/theos/sdks.git /tmp/sdks
             mkdir -p "$THEOS/sdks"
             cp -r /tmp/sdks/iPhoneOS*.sdk "$THEOS/sdks/"
-            ls "$THEOS/sdks"
           fi
+          ls "$THEOS/sdks"
 
       - name: 编译
         run: |
           set -euxo pipefail
           export PATH="$THEOS/bin:$PATH"
           make clean || true
-          make package FINALPACKAGE=1 || make package FINALPACKAGE=1 V=1
+          make package FINALPACKAGE=1 V=1
 
       - name: 收集产物 + 架构检查
         run: |
@@ -86,6 +91,7 @@ jobs:
           ls -la dist/
 
       - name: 上传 artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: MomoTail-deb
